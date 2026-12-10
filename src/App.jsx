@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
+import { supabase, hasSupabase, usernameEmail } from "./lib/supabase.js";
 import "./App.css";
 
 const initialWorlds = [
@@ -32,19 +33,11 @@ const challenges = [
   }
 ];
 
-const defaultProgress = { xp: 120, gems: 35, hearts: 5, streak: 4, completed: [], unlocked: 1 };
+const defaultProgress = { xp: 0, gems: 0, hearts: 5, streak: 0, completed: [], unlocked: 1 };
 
-function readProgress() {
-  try {
-    const saved = JSON.parse(localStorage.getItem("readhero_game_progress"));
-    return saved ? { ...defaultProgress, ...saved } : defaultProgress;
-  } catch {
-    return defaultProgress;
-  }
-}
 
-function App() {
-  const [progress, setProgress] = useState(readProgress);
+function StudentApp({ profile, onSignOut }) {
+  const [progress, setProgress] = useState(defaultProgress);
   const [activeTab, setActiveTab] = useState("aventura");
   const [activeWorld, setActiveWorld] = useState(1);
   const [challenge, setChallenge] = useState(null);
@@ -53,8 +46,19 @@ function App() {
   const [feedback, setFeedback] = useState(null);
   const [answersCorrect, setAnswersCorrect] = useState(0);
   const [showProfile, setShowProfile] = useState(false);
-  const [studentName, setStudentName] = useState(() => localStorage.getItem("readhero_name") || "Alex");
+  const [studentName, setStudentName] = useState(profile.full_name || profile.username || "Explorador");
   const [nameDraft, setNameDraft] = useState(studentName);
+
+  useEffect(() => {
+    let alive = true;
+    async function loadStudentData() {
+      const { data } = await supabase.from("student_progress").select("xp,gems,hearts,streak,completed,unlocked").eq("user_id", profile.id).maybeSingle();
+      if (alive && data) setProgress({ ...defaultProgress, ...data });
+      await supabase.rpc("touch_my_readhero_profile");
+    }
+    loadStudentData();
+    return () => { alive = false; };
+  }, [profile.id]);
 
   const currentQuestion = challenge?.questions[questionIndex];
   const completedCount = progress.completed.length;
@@ -62,6 +66,7 @@ function App() {
   function updateProgress(next) {
     setProgress(next);
     localStorage.setItem("readhero_game_progress", JSON.stringify(next));
+    supabase.from("student_progress").upsert({ user_id: profile.id, ...next, updated_at: new Date().toISOString() }, { onConflict: "user_id" }).then(({ error }) => { if (error) console.error("No se pudo guardar el progreso:", error.message); });
   }
 
   function startChallenge(item) {
@@ -103,7 +108,7 @@ function App() {
   function saveName() {
     const clean = nameDraft.trim() || "Lector";
     setStudentName(clean);
-    localStorage.setItem("readhero_name", clean);
+    supabase.from("profiles").update({ full_name: clean }).eq("id", profile.id).then(({ error }) => { if (error) console.error(error.message); });
     setShowProfile(false);
   }
 
@@ -211,9 +216,112 @@ function App() {
         </main>
       </div>
 
-      {showProfile && <div className="modal-backdrop" onClick={() => setShowProfile(false)}><section className="profile-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowProfile(false)}>✕</button><div className="big-avatar">🧑🏻‍🚀</div><h2>Tu perfil lector</h2><label>Nombre del explorador</label><input value={nameDraft} onChange={e => setNameDraft(e.target.value)} /><div className="profile-stats"><span>⚡ {progress.xp} XP</span><span>💎 {progress.gems} gemas</span><span>🔥 {progress.streak} días</span></div><button className="primary-button" onClick={saveName}>Guardar cambios</button><button className="reset-button" onClick={() => { updateProgress(defaultProgress); setShowProfile(false); }}>Reiniciar progreso de demostración</button></section></div>}
+      {showProfile && <div className="modal-backdrop" onClick={() => setShowProfile(false)}><section className="profile-modal" onClick={e => e.stopPropagation()}><button className="modal-close" onClick={() => setShowProfile(false)}>✕</button><div className="big-avatar">🧑🏻‍🚀</div><h2>Tu perfil lector</h2><label>Nombre del explorador</label><input value={nameDraft} onChange={e => setNameDraft(e.target.value)} /><div className="profile-stats"><span>⚡ {progress.xp} XP</span><span>💎 {progress.gems} gemas</span><span>🔥 {progress.streak} días</span></div><button className="primary-button" onClick={saveName}>Guardar cambios</button><button className="reset-button" onClick={onSignOut}>Cerrar sesión</button></section></div>}
     </div>
   );
 }
 
-export default App;
+function AuthScreen() {
+  const [mode, setMode] = useState("login");
+  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event) {
+    event.preventDefault(); setMessage("");
+    const cleanUsername = username.trim().toLowerCase();
+    if (!/^[a-z0-9._-]{4,24}$/.test(cleanUsername)) return setMessage("El usuario debe tener entre 4 y 24 caracteres: letras, números, punto, guion o guion bajo.");
+    if (password.length < 8) return setMessage("La contraseña debe tener al menos 8 caracteres.");
+    if (mode === "register" && password !== confirmPassword) return setMessage("Las contraseñas no coinciden.");
+    if (mode === "register" && fullName.trim().length < 3) return setMessage("Escribe tus nombres y apellidos.");
+    setBusy(true);
+    try {
+      const email = usernameEmail(cleanUsername);
+      if (mode === "register") {
+        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim(), username: cleanUsername } } });
+        if (error) throw error;
+        if (!data.session) setMessage("Cuenta creada. Para entrar sin correo, el administrador debe desactivar la confirmación de correo en Supabase Authentication.");
+        else setMessage("¡Cuenta creada! Ya puedes comenzar tu aventura lectora.");
+      } else {
+        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        if (error) throw error;
+      }
+    } catch (error) { setMessage(error.message || "No se pudo completar la operación."); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="login-page"><form className="login-card" onSubmit={submit}>
+    <div className="brand centered"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div>
+    <div className="login-art">🦉📚</div>
+    <h1>{mode === "register" ? "¡Crea tu cuenta lectora!" : "¡Tu aventura te espera!"}</h1>
+    <p>{mode === "register" ? "Regístrate sin correo electrónico y guarda tus aventuras." : "Ingresa con tu nombre de usuario y contraseña."}</p>
+    {mode === "register" && <><label>Nombres y apellidos</label><input value={fullName} onChange={e => setFullName(e.target.value)} autoComplete="name" required maxLength={80} placeholder="Ej. Ana María Pérez" /></>}
+    <label>Nombre de usuario</label><input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required maxLength={24} placeholder="Ej. anamaria24" />
+    <label>Contraseña</label><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={8} placeholder="Mínimo 8 caracteres" />
+    {mode === "register" && <><label>Repetir contraseña</label><input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" required placeholder="Escribe nuevamente tu contraseña" /></>}
+    {message && <p className="auth-message" role="status">{message}</p>}
+    <button className="primary full" disabled={busy}>{busy ? "Un momento…" : mode === "register" ? "Crear mi cuenta" : "Ingresar a ReadHero"}</button>
+    <button type="button" className="auth-switch" onClick={() => { setMode(mode === "register" ? "login" : "register"); setMessage(""); }}>{mode === "register" ? "Ya tengo una cuenta · Iniciar sesión" : "¿Eres nuevo? · Crear cuenta"}</button>
+    <small className="demo-note">No necesitas correo electrónico. Usa siempre el mismo usuario y contraseña para recuperar tu progreso.</small>
+  </form></div>;
+}
+
+function TeacherDashboard({ profile, onSignOut }) {
+  const [students, setStudents] = useState([]);
+  const [progress, setProgress] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    async function load() {
+      const [people, scores] = await Promise.all([
+        supabase.from("profiles").select("id,full_name,username,last_seen_at,created_at").eq("role", "student").order("created_at", { ascending: false }),
+        supabase.from("student_progress").select("user_id,xp,gems,completed,updated_at")
+      ]);
+      if (people.error) setError(people.error.message);
+      else setStudents(people.data || []);
+      if (!scores.error) setProgress(scores.data || []);
+      setLoading(false);
+    }
+    load();
+  }, []);
+  const active = students.filter(s => s.last_seen_at && Date.now() - new Date(s.last_seen_at).getTime() < 7 * 86400000).length;
+  return <div className="teacher-page"><header><div className="brand"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div><div><b>Panel docente</b><small>{profile.full_name || profile.username}</small></div><button className="primary" onClick={onSignOut}>Cerrar sesión</button></header>
+    <main><span className="eyebrow">SEGUIMIENTO DE LECTURA</span><h1>Panel de seguimiento</h1><p>Consulta la participación y el avance de tus estudiantes.</p>
+      <div className="teacher-stats"><article><strong>{students.length}</strong><span>Estudiantes registrados</span></article><article><strong>{active}</strong><span>Activos en los últimos 7 días</span></article><article><strong>{progress.reduce((n,p) => n + (p.completed?.length || 0), 0)}</strong><span>Desafíos completados</span></article></div>
+      <section className="teacher-table"><h2>Estudiantes</h2>{loading ? <p>Cargando información…</p> : error ? <p>{error}</p> : students.length === 0 ? <p>Aún no hay estudiantes registrados.</p> : <div className="table-scroll"><table><thead><tr><th>Estudiante</th><th>Usuario</th><th>XP</th><th>Desafíos</th><th>Último acceso</th></tr></thead><tbody>{students.map(s => { const p = progress.find(x => x.user_id === s.id); return <tr key={s.id}><td>{s.full_name}</td><td>{s.username}</td><td>{p?.xp || 0}</td><td>{p?.completed?.length || 0}</td><td>{s.last_seen_at ? new Date(s.last_seen_at).toLocaleString() : "Sin actividad"}</td></tr>; })}</tbody></table></div>}</section>
+    </main></div>;
+}
+
+export default function App() {
+  const [session, setSession] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState("");
+  useEffect(() => {
+    if (!hasSupabase) { setLoading(false); return; }
+    let alive = true;
+    async function syncSession(nextSession) {
+      if (!alive) return;
+      setSession(nextSession);
+      if (!nextSession) { setProfile(null); setLoading(false); return; }
+      const { data, error } = await supabase.from("profiles").select("id,full_name,username,role").eq("id", nextSession.user.id).single();
+      if (!alive) return;
+      if (error) { setProfileError("No se encontró el perfil. Verifica que hayas ejecutado el SQL de configuración en Supabase."); setProfile(null); }
+      else { setProfileError(""); setProfile(data); }
+      setLoading(false);
+    }
+    supabase.auth.getSession().then(({ data }) => syncSession(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => { Promise.resolve().then(() => syncSession(nextSession)); });
+    return () => { alive = false; listener.subscription.unsubscribe(); };
+  }, []);
+  async function signOut() { await supabase.auth.signOut(); setProfile(null); setSession(null); }
+  if (!hasSupabase) return <div className="login-page"><div className="login-card"><h1>Falta conectar Supabase</h1><p>Configura VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en las variables de entorno de Render.</p></div></div>;
+  if (loading) return <div className="login-page"><div className="login-card"><h1>ReadHero</h1><p>Preparando tu aventura…</p></div></div>;
+  if (!session) return <AuthScreen />;
+  if (profileError) return <div className="login-page"><div className="login-card"><h1>Configuración pendiente</h1><p>{profileError}</p><button className="primary full" onClick={signOut}>Volver</button></div></div>;
+  if (!profile) return null;
+  return profile.role === "teacher" ? <TeacherDashboard profile={profile} onSignOut={signOut} /> : <StudentApp profile={profile} onSignOut={signOut} />;
+}

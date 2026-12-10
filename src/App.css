@@ -111,3 +111,18 @@ button{font:inherit}
 .mobile-brand{display:none}
 @media(max-width:850px){.sidebar{width:75px;padding:22px 9px}.brand{padding:0 8px 35px}.brand>span,.side-label,.nav-item:not(.active){font-size:0}.nav-item{justify-content:center;padding:13px 5px}.nav-item span{font-size:21px}.help-card,.profile-mini div:nth-child(2),.profile-mini>span{display:none}.profile-mini{justify-content:center;padding:7px}.main-area{margin-left:75px;width:calc(100% - 75px)}.content{padding:28px 22px}.brand-mark{flex-shrink:0}}
 @media(max-width:560px){.sidebar{display:none}.main-area{margin:0;width:100%}.topbar{height:64px;padding:0 15px;justify-content:space-between}.mobile-brand{display:block;font-weight:900;color:#6d55d2}.topbar-right{gap:6px}.stat-pill{padding:7px;font-size:12px;gap:4px}.stat-pill small{display:none}.top-avatar{width:34px;height:34px}.content{padding:25px 15px}.welcome-row h1{font-size:25px}.hero-mascot{width:75px;height:75px;border-radius:25px}.hero-mascot>span{font-size:44px}.progress-strip{gap:9px;padding:10px}.progress-strip>div:first-child{min-width:90px}.world-panel{padding:19px 15px}.world-intro h3{font-size:18px}.world-art{font-size:45px;padding:0}.adventure-path{gap:0;margin:27px auto 20px}.path-node{width:44px;height:52px;border-radius:16px}.path-node .node-symbol{font-size:20px}.path-node small{font-size:7px}.path-node.offset{transform:translateY(17px)}.path-connector{height:5px;max-width:20px}.world-footer{font-size:9px;gap:8px}.daily-card{padding:13px;gap:10px}.daily-icon{width:42px;height:42px}.daily-copy h3{font-size:13px}.daily-copy p{font-size:10px}.daily-reward{font-size:11px}.quiz-screen{padding:15px}.quiz-content{padding:21px 16px;margin-top:22px}.quiz-content h1{font-size:23px}}
+
+/* Autenticación y panel docente conectados a Supabase */
+.auth-message{background:#fff5e8;border:1px solid #f4d6ad;color:#86551e!important;border-radius:9px;padding:10px;text-align:left!important;font-size:11px!important;line-height:1.5}
+.auth-switch{display:block;width:100%;border:0;background:none;color:#a66a28;font-size:11px;font-weight:800;margin-top:15px;cursor:pointer}
+.teacher-page{min-height:100vh;background:#f6f8fc;color:#18243b}
+.teacher-page>header{height:72px;background:#fff;border-bottom:1px solid #e9edf4;padding:0 5%;display:flex;align-items:center;gap:25px}
+.teacher-page>header>div:nth-child(2){display:grid;gap:3px;flex:1;font-size:13px}.teacher-page>header small{color:#8b95a7;font-size:10px}
+.teacher-page>main{max-width:1100px;margin:0 auto;padding:42px 28px}
+.teacher-page h1{font:900 28px Nunito,sans-serif;margin:0 0 7px;color:#172554}.teacher-page main>p{font-size:12px;color:#8994a8;margin:0}
+.teacher-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:25px 0}
+.teacher-stats article{background:#fff;border:1px solid #edf0f5;border-radius:13px;padding:20px;display:grid;gap:5px}
+.teacher-stats strong{font:900 25px Nunito;color:#263654}.teacher-stats span{font-size:11px;color:#8994a8}
+.teacher-table{background:#fff;border:1px solid #edf0f5;border-radius:14px;padding:20px}.teacher-table h2{font:800 16px Nunito;margin:0 0 15px}.teacher-table p{font-size:12px;color:#8994a8}
+.table-scroll{overflow:auto}table{width:100%;border-collapse:collapse;font-size:11px;text-align:left}th,td{padding:12px 10px;border-bottom:1px solid #edf0f5;white-space:nowrap}th{color:#8b95a7;font-size:10px}td{color:#44516a}
+@media(max-width:650px){.teacher-page>header{padding:0 14px;gap:10px}.teacher-page>header .brand>span{display:none}.teacher-page>header .primary{padding:9px;font-size:10px}.teacher-page>main{padding:28px 14px}.teacher-stats{grid-template-columns:1fr;gap:8px}.teacher-stats article{padding:13px}}
