@@ -3,8 +3,10 @@
 .env.*
 !.env.example
 
-# Dependencias
+# Dependencias y compilados
 node_modules/
-
-# Archivos compilados
 dist/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db

@@ -6,10 +6,21 @@ Aplicación web educativa para fomentar la lectura mediante historias, desafíos
 
 1. En Supabase, abre **SQL Editor**.
 2. Ejecuta el contenido completo de `supabase/schema.sql`.
-3. En **Authentication > Providers > Email**, desactiva **Confirm email** para que el registro con identificador interno (sin correo real) pueda iniciar sesión inmediatamente. ReadHero no envía correos: transforma el nombre de usuario en un identificador interno `usuario@login.readhero.app` para utilizar Supabase Auth con contraseña.
+3. Despliega la función segura de registro indicada abajo. Los estudiantes no necesitan escribir un correo: la función crea la cuenta con un identificador interno y confirma la cuenta desde el servidor, sin enviar correos.
 4. En **Project Settings > API Keys**, copia la URL del proyecto y la clave **Publishable** (`sb_publishable_...`). No uses `service_role` ni `sb_secret_` en el navegador.
 
-## 2. Crear la cuenta docente
+## 2. Desplegar el registro sin correo
+
+La creación de cuentas se realiza en una Edge Function para no exponer la clave `service_role` en el navegador.
+
+1. Instala e inicia sesión en Supabase CLI.
+2. Desde la carpeta del proyecto, vincula el proyecto: `supabase link --project-ref icokniqihbvsitaqldxi`.
+3. Despliega la función: `supabase functions deploy register-student`.
+4. La función utiliza `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` del entorno de Supabase. No copies la clave `service_role` a Render ni al frontend.
+
+La función crea siempre usuarios con rol `student`; el trigger SQL crea su perfil y su progreso inicial.
+
+## 3. Crear la cuenta docente
 
 1. Abre ReadHero y crea una cuenta normal con el nombre y usuario que utilizará el docente.
 2. En Supabase > SQL Editor, ejecuta lo siguiente, reemplazando el usuario:
@@ -24,7 +35,7 @@ where username = 'usuario_docente';
 
 El registro público crea siempre perfiles `student`; ningún estudiante puede elegir el rol docente desde el formulario.
 
-## 3. Ejecutar localmente
+## 4. Ejecutar localmente
 
 Requiere Node.js 20 o superior.
 
@@ -46,7 +57,7 @@ Luego ejecuta:
 npm run dev
 ```
 
-## 4. Publicar en Render
+## 5. Publicar en Render
 
 En el Static Site agrega estas variables de entorno:
 
@@ -59,15 +70,15 @@ Publish directory: `dist`
 
 Después de guardar las variables, vuelve a desplegar el sitio.
 
-## 5. Qué guarda esta versión
+## 6. Qué guarda esta versión
 
-- Registro e inicio de sesión de estudiantes mediante usuario y contraseña (sin pedir correo al estudiante).
+- Registro de estudiantes mediante Edge Function segura e inicio de sesión con usuario y contraseña (sin pedir correo al estudiante).
 - Perfil docente separado, habilitado manualmente por el administrador.
 - Datos básicos del perfil.
 - XP, gemas, corazones, racha, mundos desbloqueados y desafíos completados.
 - Panel docente con total de estudiantes, actividad reciente y progreso resumido.
 
-## 6. Consideraciones para la prueba piloto
+## 7. Consideraciones para la prueba piloto
 
 - Los usuarios deben elegir contraseñas que no compartan con otras cuentas. No solicites datos sensibles de menores.
 - El usuario no puede recuperar su contraseña mediante correo porque no se registra un correo real. Para el piloto, el docente/administrador deberá gestionar los casos de pérdida de acceso.

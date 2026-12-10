@@ -241,14 +241,17 @@ function AuthScreen() {
     try {
       const email = usernameEmail(cleanUsername);
       if (mode === "register") {
-        const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { full_name: fullName.trim(), username: cleanUsername } } });
-        if (error) throw error;
-        if (!data.session) setMessage("Cuenta creada. Para entrar sin correo, el administrador debe desactivar la confirmación de correo en Supabase Authentication.");
-        else setMessage("¡Cuenta creada! Ya puedes comenzar tu aventura lectora.");
-      } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        // El alta se realiza en una Edge Function con privilegios del servidor.
+        // Nunca se expone la service_role en el navegador.
+        const { data: registration, error: registrationError } = await supabase.functions.invoke("register-student", {
+          body: { full_name: fullName.trim(), username: cleanUsername, password }
+        });
+        if (registrationError) throw registrationError;
+        if (registration?.error) throw new Error(registration.error);
       }
+      // Tanto estudiantes nuevos como existentes inician sesión con su usuario.
+      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password });
+      if (signInError) throw signInError;
     } catch (error) { setMessage(error.message || "No se pudo completar la operación."); }
     finally { setBusy(false); }
   }
