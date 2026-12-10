@@ -85,3 +85,16 @@ Después de guardar las variables, vuelve a desplegar el sitio.
 - La clave Publishable puede estar en el frontend; la protección depende de RLS y de los permisos definidos en `schema.sql`. Nunca publiques claves secretas.
 - El panel docente de esta primera integración muestra estudiantes registrados en el proyecto. Antes de ampliar a varios colegios, debe incorporarse la separación por institución y aulas.
 - El progreso antiguo que estaba guardado en `localStorage` no se migra automáticamente a Supabase.
+
+## Actualización: nivel educativo (Primaria / Secundaria)
+
+Esta versión agrega al registro la selección de nivel educativo y grado/año. El perfil guarda `education_level` (`primary` o `secondary`) y `school_grade` (1-6 en primaria; 1-5 en secundaria). El panel docente muestra ambos campos. El estudiante recibe desafíos distintos según su nivel: los relatos actuales de primaria y dos relatos originales de mayor complejidad para secundaria son una primera biblioteca de prueba, no una biblioteca completa por capítulos.
+
+### Pasos para actualizar el proyecto ya conectado
+
+1. En Supabase > SQL Editor, ejecutar una sola vez el archivo `supabase/migrations_add_education_level.sql`. No volver a ejecutar `schema.sql`.
+2. En Supabase > Edge Functions > `register-student`, reemplazar el contenido por `supabase/functions/register-student/index.ts` de este proyecto y desplegar/guardar la nueva versión. Mantener configurado el secreto `SUPABASE_SERVICE_ROLE_KEY` en los secretos de la función; nunca ponerlo en Render ni en el frontend.
+3. Copiar los archivos actualizados de este proyecto sobre el repositorio ReadHero local, sin reemplazar `.env` ni subirlo a GitHub.
+4. Ejecutar `npm install` y `npm run build`; si compila, hacer commit y push a `main`. Render publicará el frontend.
+
+Las cuentas ya existentes conservan su acceso y progreso. Como fueron creadas antes de guardar el nivel, sus campos quedarán vacíos y el panel mostrará `Sin definir` hasta asignarles nivel y grado desde SQL o permitir su actualización mediante una futura función docente.

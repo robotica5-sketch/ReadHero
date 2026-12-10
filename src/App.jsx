@@ -33,6 +33,29 @@ const challenges = [
   }
 ];
 
+
+// Relatos originales para secundaria: mayor extensión, vocabulario y análisis.
+const secondaryChallenges = [
+  {
+    title: "La última señal", category: "Relato · Inferencia y análisis",
+    text: "Cuando el viejo faro dejó de emitir su señal, los barcos comenzaron a evitar aquella costa. Marina, aprendiz del último farero, encontró una libreta con anotaciones incompletas. Cada página mencionaba la misma hora: 21:17. Durante tres noches observó el horizonte y descubrió que, justo a esa hora, una luz breve aparecía entre los acantilados. No era una señal del faro, sino el reflejo de una ventana en una estación meteorológica abandonada. Al revisar el lugar, encontró equipos dañados y un registro de fallas que nadie había comunicado. Marina comprendió que el misterio no estaba en una luz inexplicable, sino en una información que había dejado de circular.",
+    questions: [
+      { q: "¿Qué permitió a Marina resolver el misterio?", a: ["Ignorar la libreta", "Relacionar las anotaciones con sus observaciones", "Esperar a que regresara el farero"], correct: 1, why: "Marina contrastó las horas anotadas con lo que observó durante varias noches." },
+      { q: "¿Qué se puede inferir sobre el problema del faro?", a: ["Una falla técnica no fue comunicada oportunamente", "Los barcos dejaron de navegar por falta de interés", "La luz era una señal enviada por los barcos"], correct: 0, why: "El registro de fallas existía, pero nadie había comunicado la información." },
+      { q: "¿Cuál es la idea central del relato?", a: ["Los misterios nunca tienen explicación", "La observación y la búsqueda de información permiten comprender un problema", "Es mejor evitar los lugares abandonados"], correct: 1, why: "La protagonista resuelve el caso al observar, comparar evidencias y revisar registros." }
+    ]
+  },
+  {
+    title: "El precio del silencio", category: "Relato · Comprensión crítica",
+    text: "En el consejo estudiantil se discutía cómo reducir los residuos del colegio. La propuesta más popular consistía en instalar más tachos, aunque nadie había preguntado por qué tantos envoltorios terminaban en el patio. Diego pidió revisar los hábitos durante una semana. El registro mostró que la mayoría de residuos provenía de productos que se vendían en envases individuales. Algunos compañeros consideraron que investigar era perder tiempo; otros aceptaron revisar alternativas con el quiosco. La solución no fue inmediata, pero el diálogo permitió acordar envases reutilizables y una campaña informativa. Diego anotó en su cuaderno que una decisión compartida puede tardar más, aunque suele responder mejor al problema real.",
+    questions: [
+      { q: "¿Por qué la propuesta inicial podía ser insuficiente?", a: ["Porque no atendía la causa principal de los residuos", "Porque los estudiantes no querían tachos", "Porque el colegio no tenía patio"], correct: 0, why: "Instalar tachos no modificaba el consumo de productos con envases individuales." },
+      { q: "¿Qué actitud demuestra Diego?", a: ["Rechaza escuchar otras opiniones", "Busca evidencias antes de proponer una solución", "Prefiere evitar responsabilidades"], correct: 1, why: "Primero observó y registró los residuos para comprender su origen." },
+      { q: "¿Con qué afirmación estaría más de acuerdo el texto?", a: ["Las soluciones rápidas siempre son las mejores", "Investigar las causas ayuda a tomar decisiones colectivas", "Los problemas escolares deben resolverse individualmente"], correct: 1, why: "El relato destaca la investigación y el diálogo para llegar a una solución pertinente." }
+    ]
+  }
+];
+
 const defaultProgress = { xp: 0, gems: 0, hearts: 5, streak: 0, completed: [], unlocked: 1 };
 
 
@@ -62,6 +85,7 @@ function StudentApp({ profile, onSignOut }) {
 
   const currentQuestion = challenge?.questions[questionIndex];
   const completedCount = progress.completed.length;
+  const levelChallenges = profile.education_level === "secondary" ? secondaryChallenges : challenges;
 
   function updateProgress(next) {
     setProgress(next);
@@ -173,7 +197,7 @@ function StudentApp({ profile, onSignOut }) {
         <main className="content">
           {activeTab === "aventura" && <>
             <section className="welcome-row">
-              <div><div className="eyebrow">TU CAMINO LECTOR COMIENZA AQUÍ</div><h1>¡Hola, {studentName}! <span className="wave">👋</span></h1><p>Hoy es un buen día para descubrir una nueva historia.</p></div>
+              <div><div className="eyebrow">TU CAMINO LECTOR COMIENZA AQUÍ</div><h1>¡Hola, {studentName}! <span className="wave">👋</span></h1><p>{profile.education_level === "secondary" ? "Secundaria" : "Primaria"} · {profile.school_grade ? (profile.education_level === "secondary" ? `${profile.school_grade}.º año` : `${profile.school_grade}.º grado`) : "Nivel lector"}. Hoy es un buen día para descubrir una nueva historia.</p></div>
               <div className="hero-mascot"><div className="mascot-glow" /><span>🦉</span><i>✦</i></div>
             </section>
             <section className="progress-strip">
@@ -192,7 +216,7 @@ function StudentApp({ profile, onSignOut }) {
                   {pathNodes.map((node, index) => {
                     const unlocked = node === 0 || node <= progress.unlocked || activeWorld < progress.unlocked;
                     const done = progress.completed.length > index;
-                    const challengeItem = challenges[index % challenges.length];
+                    const challengeItem = levelChallenges[index % levelChallenges.length];
                     return <React.Fragment key={node}>
                       <button className={`path-node ${index % 2 ? "offset" : ""} ${done ? "done" : ""} ${!unlocked ? "locked" : ""}`} disabled={!unlocked} onClick={() => startChallenge(challengeItem)}>
                         <span className="node-symbol">{!unlocked ? "🔒" : done ? "✓" : index === 6 ? "🏆" : index % 3 === 0 ? "📖" : index % 3 === 1 ? "⭐" : "🎯"}</span>
@@ -227,6 +251,8 @@ function AuthScreen() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [educationLevel, setEducationLevel] = useState("primary");
+  const [schoolGrade, setSchoolGrade] = useState("1");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
@@ -237,6 +263,8 @@ function AuthScreen() {
     if (password.length < 8) return setMessage("La contraseña debe tener al menos 8 caracteres.");
     if (mode === "register" && password !== confirmPassword) return setMessage("Las contraseñas no coinciden.");
     if (mode === "register" && fullName.trim().length < 3) return setMessage("Escribe tus nombres y apellidos.");
+    if (mode === "register" && !["primary", "secondary"].includes(educationLevel)) return setMessage("Selecciona tu nivel educativo.");
+    if (mode === "register" && !(Number(schoolGrade) >= 1 && Number(schoolGrade) <= (educationLevel === "primary" ? 6 : 5))) return setMessage("Selecciona un grado o año válido.");
     setBusy(true);
     try {
       const email = usernameEmail(cleanUsername);
@@ -244,7 +272,7 @@ function AuthScreen() {
         // El alta se realiza en una Edge Function con privilegios del servidor.
         // Nunca se expone la service_role en el navegador.
         const { data: registration, error: registrationError } = await supabase.functions.invoke("register-student", {
-          body: { full_name: fullName.trim(), username: cleanUsername, password }
+          body: { full_name: fullName.trim(), username: cleanUsername, password, education_level: educationLevel, school_grade: Number(schoolGrade) }
         });
         if (registrationError) throw registrationError;
         if (registration?.error) throw new Error(registration.error);
@@ -264,7 +292,10 @@ function AuthScreen() {
     {mode === "register" && <><label>Nombres y apellidos</label><input value={fullName} onChange={e => setFullName(e.target.value)} autoComplete="name" required maxLength={80} placeholder="Ej. Ana María Pérez" /></>}
     <label>Nombre de usuario</label><input value={username} onChange={e => setUsername(e.target.value)} autoComplete="username" required maxLength={24} placeholder="Ej. anamaria24" />
     <label>Contraseña</label><input type="password" value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === "register" ? "new-password" : "current-password"} required minLength={8} placeholder="Mínimo 8 caracteres" />
-    {mode === "register" && <><label>Repetir contraseña</label><input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" required placeholder="Escribe nuevamente tu contraseña" /></>}
+    {mode === "register" && <><label>Repetir contraseña</label><input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" required placeholder="Escribe nuevamente tu contraseña" />
+      <label>¿A qué nivel educativo perteneces?</label><select value={educationLevel} onChange={e => { setEducationLevel(e.target.value); setSchoolGrade("1"); }} required><option value="primary">Primaria</option><option value="secondary">Secundaria</option></select>
+      <label>{educationLevel === "primary" ? "¿Qué grado cursas?" : "¿Qué año cursas?"}</label><select value={schoolGrade} onChange={e => setSchoolGrade(e.target.value)} required>{Array.from({ length: educationLevel === "primary" ? 6 : 5 }, (_, i) => <option key={i + 1} value={String(i + 1)}>{i + 1}° {educationLevel === "primary" ? "grado" : "año"}</option>)}</select>
+    </>}
     {message && <p className="auth-message" role="status">{message}</p>}
     <button className="primary full" disabled={busy}>{busy ? "Un momento…" : mode === "register" ? "Crear mi cuenta" : "Ingresar a ReadHero"}</button>
     <button type="button" className="auth-switch" onClick={() => { setMode(mode === "register" ? "login" : "register"); setMessage(""); }}>{mode === "register" ? "Ya tengo una cuenta · Iniciar sesión" : "¿Eres nuevo? · Crear cuenta"}</button>
@@ -280,7 +311,7 @@ function TeacherDashboard({ profile, onSignOut }) {
   useEffect(() => {
     async function load() {
       const [people, scores] = await Promise.all([
-        supabase.from("profiles").select("id,full_name,username,last_seen_at,created_at").eq("role", "student").order("created_at", { ascending: false }),
+        supabase.from("profiles").select("id,full_name,username,education_level,school_grade,last_seen_at,created_at").eq("role", "student").order("created_at", { ascending: false }),
         supabase.from("student_progress").select("user_id,xp,gems,completed,updated_at")
       ]);
       if (people.error) setError(people.error.message);
@@ -294,7 +325,7 @@ function TeacherDashboard({ profile, onSignOut }) {
   return <div className="teacher-page"><header><div className="brand"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div><div><b>Panel docente</b><small>{profile.full_name || profile.username}</small></div><button className="primary" onClick={onSignOut}>Cerrar sesión</button></header>
     <main><span className="eyebrow">SEGUIMIENTO DE LECTURA</span><h1>Panel de seguimiento</h1><p>Consulta la participación y el avance de tus estudiantes.</p>
       <div className="teacher-stats"><article><strong>{students.length}</strong><span>Estudiantes registrados</span></article><article><strong>{active}</strong><span>Activos en los últimos 7 días</span></article><article><strong>{progress.reduce((n,p) => n + (p.completed?.length || 0), 0)}</strong><span>Desafíos completados</span></article></div>
-      <section className="teacher-table"><h2>Estudiantes</h2>{loading ? <p>Cargando información…</p> : error ? <p>{error}</p> : students.length === 0 ? <p>Aún no hay estudiantes registrados.</p> : <div className="table-scroll"><table><thead><tr><th>Estudiante</th><th>Usuario</th><th>XP</th><th>Desafíos</th><th>Último acceso</th></tr></thead><tbody>{students.map(s => { const p = progress.find(x => x.user_id === s.id); return <tr key={s.id}><td>{s.full_name}</td><td>{s.username}</td><td>{p?.xp || 0}</td><td>{p?.completed?.length || 0}</td><td>{s.last_seen_at ? new Date(s.last_seen_at).toLocaleString() : "Sin actividad"}</td></tr>; })}</tbody></table></div>}</section>
+      <section className="teacher-table"><h2>Estudiantes</h2>{loading ? <p>Cargando información…</p> : error ? <p>{error}</p> : students.length === 0 ? <p>Aún no hay estudiantes registrados.</p> : <div className="table-scroll"><table><thead><tr><th>Estudiante</th><th>Usuario</th><th>Nivel</th><th>Grado/año</th><th>XP</th><th>Desafíos</th><th>Último acceso</th></tr></thead><tbody>{students.map(s => { const p = progress.find(x => x.user_id === s.id); return <tr key={s.id}><td>{s.full_name}</td><td>{s.username}</td><td>{s.education_level === "primary" ? "Primaria" : s.education_level === "secondary" ? "Secundaria" : "Sin definir"}</td><td>{s.school_grade ? `${s.school_grade}°` : "—"}</td><td>{p?.xp || 0}</td><td>{p?.completed?.length || 0}</td><td>{s.last_seen_at ? new Date(s.last_seen_at).toLocaleString() : "Sin actividad"}</td></tr>; })}</tbody></table></div>}</section>
     </main></div>;
 }
 
@@ -310,7 +341,7 @@ export default function App() {
       if (!alive) return;
       setSession(nextSession);
       if (!nextSession) { setProfile(null); setLoading(false); return; }
-      const { data, error } = await supabase.from("profiles").select("id,full_name,username,role").eq("id", nextSession.user.id).single();
+      const { data, error } = await supabase.from("profiles").select("id,full_name,username,role,education_level,school_grade").eq("id", nextSession.user.id).single();
       if (!alive) return;
       if (error) { setProfileError("No se encontró el perfil. Verifica que hayas ejecutado el SQL de configuración en Supabase."); setProfile(null); }
       else { setProfileError(""); setProfile(data); }
