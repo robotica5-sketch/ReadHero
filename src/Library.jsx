@@ -129,6 +129,7 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizSaving, setQuizSaving] = useState(false);
   const saveQueue = useRef(Promise.resolve());
+  const pendingQuizSaves = useRef(0);
   const isFree = profile.reader_mode === "free";
   const stories = useMemo(() => libraryStories.filter(s => isFree || (s.level === profile.education_level && s.grade === profile.school_grade)), [profile, isFree]);
   const visibleStories = stories.filter(s => (filter === "all" || s.genre.toLowerCase().includes(filter)) && `${s.title} ${s.genre} ${s.synopsis}`.toLowerCase().includes(search.toLowerCase()));
@@ -178,7 +179,7 @@ export default function Library({ profile, onProfileChange, onEarn }) {
     return () => { active = false; };
   }, [profile.id, selectedStory?.slug, chapterIndex]);
 
-  function persistQuizProgress(story, chapter, nextAnswers, options = {}) {
+  async function persistQuizProgress(story, chapter, nextAnswers, options = {}) {
     const answerRows = Object.entries(nextAnswers).map(([questionIndex, selectedOption]) => ({
       question_index: Number(questionIndex),
       question_id: `${chapter.id}-q${Number(questionIndex) + 1}`,
@@ -186,45 +187,61 @@ export default function Library({ profile, onProfileChange, onEarn }) {
     }));
     const score = chapter.questions.reduce((total, question, index) =>
       total + (nextAnswers[index] === question.answer ? 1 : 0), 0);
+    const checked = options.isChecked ?? showResults;
     const payload = {
       user_id: profile.id,
       story_slug: story.slug,
       chapter_number: chapter.number,
       answers: answerRows,
       current_question: options.currentQuestion ?? Math.min(chapter.questions.length, Math.max(1, Object.keys(nextAnswers).length + 1)),
-      is_checked: options.isChecked ?? showResults,
-      score: options.isChecked || showResults ? score : null,
+      is_checked: checked,
+      score: checked ? score : null,
       completed: options.completed ?? false,
-      checked_at: options.isChecked || showResults ? new Date().toISOString() : null,
+      checked_at: checked ? new Date().toISOString() : null,
       updated_at: new Date().toISOString()
     };
+
+    pendingQuizSaves.current += 1;
     setQuizSaving(true);
-    // Serializa los upserts para evitar que una respuesta anterior sobrescriba una más reciente.
-    saveQueue.current = saveQueue.current.catch(() => {}).then(async () => {
-      const { error } = await supabase.from("student_quiz_progress").upsert(payload, {
-        onConflict: "user_id,story_slug,chapter_number"
-      });
-      if (error) {
-        console.error("No se pudo guardar el cuestionario:", error.message);
-        setNotice("No se pudo guardar tu respuesta. Comprueba tu conexión e inténtalo nuevamente.");
-      } else {
+    // Serializa los upserts para que una respuesta antigua no sobrescriba la más reciente.
+    const queuedSave = saveQueue.current.catch(() => null).then(async () => {
+      try {
+        const { error } = await supabase.from("student_quiz_progress").upsert(payload, {
+          onConflict: "user_id,story_slug,chapter_number"
+        });
+        if (error) throw error;
         setQuizRecord(payload);
-        setNotice(options.completed ? "Cuestionario completado. Tu resultado quedó guardado." : "Respuesta guardada automáticamente.");
+        setNotice(options.completed ? "Cuestionario completado y guardado." : checked ? "Resultado comprobado y guardado." : "Respuesta guardada automáticamente.");
+        return { ok: true, payload };
+      } catch (error) {
+        console.error("No se pudo guardar el cuestionario:", error);
+        setNotice(`No se pudo guardar tu cuestionario: ${error.message || "error de conexión"}. Vuelve a intentarlo.`);
+        return { ok: false, error };
+      } finally {
+        pendingQuizSaves.current = Math.max(0, pendingQuizSaves.current - 1);
+        setQuizSaving(pendingQuizSaves.current > 0);
       }
-      setQuizSaving(false);
     });
-    return saveQueue.current;
+    saveQueue.current = queuedSave;
+    return queuedSave;
   }
 
   async function saveChapter(story, index, completed = false) {
     const old = progressRows.find(p => p.story_slug === story.slug);
     const completedChapters = [...new Set([...(old?.completed_chapters || []), ...(completed ? [index + 1] : [])])];
     const payload = { user_id: profile.id, story_slug: story.slug, last_chapter: index + 1, completed_chapters: completedChapters, updated_at: new Date().toISOString() };
-    const { error } = await supabase.from("student_story_progress").upsert(payload, { onConflict: "user_id,story_slug" });
-    if (error) { setNotice("No se pudo guardar el avance. Verifica que se haya ejecutado la migración de ReadHero 2.0."); return; }
+    try {
+      const { error } = await supabase.from("student_story_progress").upsert(payload, { onConflict: "user_id,story_slug" });
+      if (error) throw error;
+    } catch (error) {
+      console.error("No se pudo guardar el avance del capítulo:", error);
+      setNotice(`No se pudo guardar el avance: ${error.message || "error de conexión"}.`);
+      return false;
+    }
     setProgressRows(rows => [...rows.filter(p => p.story_slug !== story.slug), payload]);
     setNotice(completed ? "Capítulo completado. Tu avance quedó guardado." : "Avance guardado automáticamente.");
     if (completed && !(old?.completed_chapters || []).includes(index + 1)) onEarn?.(10);
+    return true;
   }
 
   function openStory(story) {
@@ -237,10 +254,18 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   async function finishChapter() {
     if (!showResults) { setNotice("Responde y comprueba las preguntas antes de completar el capítulo."); return; }
     setBusy(true);
-    await persistQuizProgress(selectedStory, selectedStory.chapters[chapterIndex], answers, {
-      isChecked: true, completed: true, currentQuestion: selectedStory.chapters[chapterIndex].questions.length
+    const chapter = selectedStory.chapters[chapterIndex];
+    const quizSave = await persistQuizProgress(selectedStory, chapter, answers, {
+      isChecked: true, completed: false, currentQuestion: chapter.questions.length
     });
-    await saveChapter(selectedStory, chapterIndex, true);
+    if (!quizSave.ok) { setBusy(false); return; }
+    const chapterSave = await saveChapter(selectedStory, chapterIndex, true);
+    if (chapterSave) {
+      const completionSave = await persistQuizProgress(selectedStory, chapter, answers, {
+        isChecked: true, completed: true, currentQuestion: chapter.questions.length
+      });
+      if (completionSave.ok) setQuizRecord(completionSave.payload);
+    }
     setBusy(false);
   }
 
@@ -297,15 +322,16 @@ export default function Library({ profile, onProfileChange, onEarn }) {
           </div>)}
           {!showResults ? <button className="rh-primary" disabled={quizLoading || quizSaving || Object.keys(answers).length!==chapter.questions.length} onClick={async()=>{
             const score=chapter.questions.filter((q,i)=>answers[i]===q.answer).length;
-            await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,currentQuestion:chapter.questions.length});
+            const saved = await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,currentQuestion:chapter.questions.length});
+            if (!saved.ok) return;
             setShowResults(true);
-            setQuizRecord(record=>({...record,answers:Object.entries(answers).map(([question_index,selected_option])=>({question_index:Number(question_index),selected_option})),is_checked:true,score,completed:false}));
-            setNotice(`Respuestas comprobadas: ${score} de ${chapter.questions.length}.`);
+            setQuizRecord(saved.payload);
+            setNotice(`Respuestas comprobadas y guardadas: ${score} de ${chapter.questions.length}.`);
           }}>Comprobar respuestas</button> : <p className="rh-score">Resultado: {chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>}
           {quizSaving&&<small className="rh-notice">Guardando tu respuesta…</small>}
         </>}
       </div>
-      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy || quizLoading || quizSaving || done || Boolean(quizRecord?.completed)} onClick={finishChapter}>{busy?"Guardando…":(done || quizRecord?.completed)?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults} onClick={async()=>{await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:true,currentQuestion:chapter.questions.length});await saveChapter(selectedStory,chapterIndex,true);setChapterIndex(i=>i+1);}}>Siguiente capítulo →</button>}</div>
+      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy || quizLoading || quizSaving || done || Boolean(quizRecord?.completed)} onClick={finishChapter}>{busy?"Guardando…":(done || quizRecord?.completed)?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults || quizSaving || busy} onClick={async()=>{setBusy(true);const quizSave=await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:false,currentQuestion:chapter.questions.length});if(!quizSave.ok){setBusy(false);return;}const chapterSave=await saveChapter(selectedStory,chapterIndex,true);if(chapterSave){const completionSave=await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:true,currentQuestion:chapter.questions.length});if(completionSave.ok)setChapterIndex(i=>i+1);}setBusy(false);}}>Siguiente capítulo →</button>}</div>
       {notice&&<p className="rh-notice">{notice}</p>}
     </section>;
   }
