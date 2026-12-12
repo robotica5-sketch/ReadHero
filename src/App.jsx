@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { supabase, hasSupabase, usernameEmail } from "./lib/supabase.js";
 import "./App.css";
+import Library from "./Library.jsx";
 
 const initialWorlds = [
   { id: 1, name: "Bosque de las palabras", subtitle: "Descubre el poder de las palabras", icon: "🌳", color: "forest", skill: "Vocabulario y comprensión literal", levels: ["La mochila perdida", "El colibrí viajero", "Palabras escondidas", "El gran desafío"] },
@@ -59,7 +60,7 @@ const secondaryChallenges = [
 const defaultProgress = { xp: 0, gems: 0, hearts: 5, streak: 0, completed: [], unlocked: 1 };
 
 
-function StudentApp({ profile, onSignOut }) {
+function StudentApp({ profile, onSignOut, onProfileChange }) {
   const [progress, setProgress] = useState(defaultProgress);
   const [activeTab, setActiveTab] = useState("aventura");
   const [activeWorld, setActiveWorld] = useState(1);
@@ -173,7 +174,7 @@ function StudentApp({ profile, onSignOut }) {
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div>
         <div className="side-label">MENÚ</div>
-        <button className={`nav-item ${activeTab === "aventura" ? "active" : ""}`} onClick={() => setActiveTab("aventura")}><span>🗺️</span> Mi aventura</button>
+        <button className={`nav-item ${activeTab === "biblioteca" ? "active" : ""}`} onClick={() => setActiveTab("biblioteca")}><span>📚</span> Biblioteca</button>\n        <button className={`nav-item ${activeTab === "aventura" ? "active" : ""}`} onClick={() => setActiveTab("aventura")}><span>🗺️</span> Mi aventura</button>
         <button className={`nav-item ${activeTab === "misiones" ? "active" : ""}`} onClick={() => setActiveTab("misiones")}><span>🎯</span> Mis misiones</button>
         <button className={`nav-item ${activeTab === "clasificacion" ? "active" : ""}`} onClick={() => setActiveTab("clasificacion")}><span>🏆</span> Clasificación</button>
         <button className={`nav-item ${activeTab === "coleccion" ? "active" : ""}`} onClick={() => setActiveTab("coleccion")}><span>🎒</span> Mi colección</button>
@@ -195,7 +196,7 @@ function StudentApp({ profile, onSignOut }) {
         </header>
 
         <main className="content">
-          {activeTab === "aventura" && <>
+          {activeTab === "biblioteca" && <Library profile={profile} onProfileChange={onProfileChange} onEarn={(amount) => updateProgress({ ...progress, xp: progress.xp + amount })} />}\n          {activeTab === "aventura" && <>
             <section className="welcome-row">
               <div><div className="eyebrow">TU CAMINO LECTOR COMIENZA AQUÍ</div><h1>¡Hola, {studentName}! <span className="wave">👋</span></h1><p>{profile.education_level === "secondary" ? "Secundaria" : "Primaria"} · {profile.school_grade ? (profile.education_level === "secondary" ? `${profile.school_grade}.º año` : `${profile.school_grade}.º grado`) : "Nivel lector"}. Hoy es un buen día para descubrir una nueva historia.</p></div>
               <div className="hero-mascot"><div className="mascot-glow" /><span>🦉</span><i>✦</i></div>
@@ -310,13 +311,15 @@ function TeacherDashboard({ profile, onSignOut }) {
   const [error, setError] = useState("");
   useEffect(() => {
     async function load() {
-      const [people, scores] = await Promise.all([
-        supabase.from("profiles").select("id,full_name,username,education_level,school_grade,last_seen_at,created_at").eq("role", "student").order("created_at", { ascending: false }),
-        supabase.from("student_progress").select("user_id,xp,gems,completed,updated_at")
+      const [people, scores, readings] = await Promise.all([
+        supabase.from("profiles").select("id,full_name,username,education_level,school_grade,reader_mode,last_seen_at,created_at").eq("role", "student").order("created_at", { ascending: false }),
+        supabase.from("student_progress").select("user_id,xp,gems,completed,updated_at"),
+        supabase.from("student_story_progress").select("user_id,story_slug,completed_chapters,updated_at")
       ]);
       if (people.error) setError(people.error.message);
       else setStudents(people.data || []);
       if (!scores.error) setProgress(scores.data || []);
+      if (!readings.error) setReadingProgress(readings.data || []);
       setLoading(false);
     }
     load();
@@ -324,8 +327,8 @@ function TeacherDashboard({ profile, onSignOut }) {
   const active = students.filter(s => s.last_seen_at && Date.now() - new Date(s.last_seen_at).getTime() < 7 * 86400000).length;
   return <div className="teacher-page"><header><div className="brand"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div><div><b>Panel docente</b><small>{profile.full_name || profile.username}</small></div><button className="primary" onClick={onSignOut}>Cerrar sesión</button></header>
     <main><span className="eyebrow">SEGUIMIENTO DE LECTURA</span><h1>Panel de seguimiento</h1><p>Consulta la participación y el avance de tus estudiantes.</p>
-      <div className="teacher-stats"><article><strong>{students.length}</strong><span>Estudiantes registrados</span></article><article><strong>{active}</strong><span>Activos en los últimos 7 días</span></article><article><strong>{progress.reduce((n,p) => n + (p.completed?.length || 0), 0)}</strong><span>Desafíos completados</span></article></div>
-      <section className="teacher-table"><h2>Estudiantes</h2>{loading ? <p>Cargando información…</p> : error ? <p>{error}</p> : students.length === 0 ? <p>Aún no hay estudiantes registrados.</p> : <div className="table-scroll"><table><thead><tr><th>Estudiante</th><th>Usuario</th><th>Nivel</th><th>Grado/año</th><th>XP</th><th>Desafíos</th><th>Último acceso</th></tr></thead><tbody>{students.map(s => { const p = progress.find(x => x.user_id === s.id); return <tr key={s.id}><td>{s.full_name}</td><td>{s.username}</td><td>{s.education_level === "primary" ? "Primaria" : s.education_level === "secondary" ? "Secundaria" : "Sin definir"}</td><td>{s.school_grade ? `${s.school_grade}°` : "—"}</td><td>{p?.xp || 0}</td><td>{p?.completed?.length || 0}</td><td>{s.last_seen_at ? new Date(s.last_seen_at).toLocaleString() : "Sin actividad"}</td></tr>; })}</tbody></table></div>}</section>
+      <div className="teacher-stats"><article><strong>{students.length}</strong><span>Estudiantes registrados</span></article><article><strong>{active}</strong><span>Activos en los últimos 7 días</span></article><article><strong>{progress.reduce((n,p) => n + (p.completed?.length || 0), 0)}</strong><span>Desafíos completados</span></article><article><strong>{readingProgress.reduce((n,p) => n + (p.completed_chapters?.length || 0), 0)}</strong><span>Capítulos completados</span></article></div>
+      <section className="teacher-table"><h2>Estudiantes</h2>{loading ? <p>Cargando información…</p> : error ? <p>{error}</p> : students.length === 0 ? <p>Aún no hay estudiantes registrados.</p> : <div className="table-scroll"><table><thead><tr><th>Estudiante</th><th>Usuario</th><th>Nivel</th><th>Grado/año</th><th>XP</th><th>Desafíos</th><th>Capítulos</th><th>Modalidad</th><th>Último acceso</th></tr></thead><tbody>{students.map(s => { const p = progress.find(x => x.user_id === s.id); return <tr key={s.id}><td>{s.full_name}</td><td>{s.username}</td><td>{s.education_level === "primary" ? "Primaria" : s.education_level === "secondary" ? "Secundaria" : "Sin definir"}</td><td>{s.school_grade ? `${s.school_grade}°` : "—"}</td><td>{p?.xp || 0}</td><td>{p?.completed?.length || 0}</td><td>{readingProgress.filter(r=>r.user_id===s.id).reduce((n,r)=>n+(r.completed_chapters?.length||0),0)}</td><td>{s.reader_mode==="free"?"Lector libre":s.education_level==="primary"?"Primaria":"Secundaria"}</td><td>{s.last_seen_at ? new Date(s.last_seen_at).toLocaleString() : "Sin actividad"}</td></tr>; })}</tbody></table></div>}</section>
     </main></div>;
 }
 
@@ -357,5 +360,5 @@ export default function App() {
   if (!session) return <AuthScreen />;
   if (profileError) return <div className="login-page"><div className="login-card"><h1>Configuración pendiente</h1><p>{profileError}</p><button className="primary full" onClick={signOut}>Volver</button></div></div>;
   if (!profile) return null;
-  return profile.role === "teacher" ? <TeacherDashboard profile={profile} onSignOut={signOut} /> : <StudentApp profile={profile} onSignOut={signOut} />;
+  return profile.role === "teacher" ? <TeacherDashboard profile={profile} onSignOut={signOut} /> : <StudentApp profile={profile} onSignOut={signOut} onProfileChange={setProfile} />;
 }
