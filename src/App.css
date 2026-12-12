@@ -6,7 +6,7 @@ body{margin:0;min-width:320px}
 button{font:inherit}
 .app-shell{min-height:100vh;display:flex;background:#f7f8fc}
 .sidebar{width:246px;background:#fff;border-right:1px solid #eceef5;position:fixed;inset:0 auto 0 0;padding:27px 17px;display:flex;flex-direction:column;z-index:5}
-.brand{display:flex;align-items:center;gap:10px;font-size:25px;font-weight:900;color:#292d50;padding:0 10px 42px}
+.brand{display:flex;align-items:center;gap:10px;font-size:25px;font-weight:900;color:#292d50;padding:0 10px 30px}
 .brand>span>span{color:#7459df}
 .brand-mark{width:38px;height:38px;border-radius:13px;background:#7459df;color:#fff;display:grid;place-items:center;font-weight:900;box-shadow:0 5px 0 #503bb6}
 .side-label,.eyebrow{font-size:10px;font-weight:900;letter-spacing:1.35px;color:#9295aa}

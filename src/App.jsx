@@ -173,8 +173,8 @@ function StudentApp({ profile, onSignOut, onProfileChange }) {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">R</div><span>Read<span>Hero</span></span></div>
-        <div className="side-label">MENÚ</div>
-        <button className={`nav-item ${activeTab === "biblioteca" ? "active" : ""}`} onClick={() => setActiveTab("biblioteca")}><span>📚</span> Biblioteca</button>\n        <button className={`nav-item ${activeTab === "aventura" ? "active" : ""}`} onClick={() => setActiveTab("aventura")}><span>🗺️</span> Mi aventura</button>
+        <button className={`nav-item ${activeTab === "biblioteca" ? "active" : ""}`} onClick={() => setActiveTab("biblioteca")}><span>📚</span> Biblioteca</button>
+        <button className={`nav-item ${activeTab === "aventura" ? "active" : ""}`} onClick={() => setActiveTab("aventura")}><span>🗺️</span> Mi aventura</button>
         <button className={`nav-item ${activeTab === "misiones" ? "active" : ""}`} onClick={() => setActiveTab("misiones")}><span>🎯</span> Mis misiones</button>
         <button className={`nav-item ${activeTab === "clasificacion" ? "active" : ""}`} onClick={() => setActiveTab("clasificacion")}><span>🏆</span> Clasificación</button>
         <button className={`nav-item ${activeTab === "coleccion" ? "active" : ""}`} onClick={() => setActiveTab("coleccion")}><span>🎒</span> Mi colección</button>
@@ -196,7 +196,8 @@ function StudentApp({ profile, onSignOut, onProfileChange }) {
         </header>
 
         <main className="content">
-          {activeTab === "biblioteca" && <Library profile={profile} onProfileChange={onProfileChange} onEarn={(amount) => updateProgress({ ...progress, xp: progress.xp + amount })} />}\n          {activeTab === "aventura" && <>
+          {activeTab === "biblioteca" && <Library profile={profile} onProfileChange={onProfileChange} onEarn={(amount) => updateProgress({ ...progress, xp: progress.xp + amount })} />}
+          {activeTab === "aventura" && <>
             <section className="welcome-row">
               <div><div className="eyebrow">TU CAMINO LECTOR COMIENZA AQUÍ</div><h1>¡Hola, {studentName}! <span className="wave">👋</span></h1><p>{profile.education_level === "secondary" ? "Secundaria" : "Primaria"} · {profile.school_grade ? (profile.education_level === "secondary" ? `${profile.school_grade}.º año` : `${profile.school_grade}.º grado`) : "Nivel lector"}. Hoy es un buen día para descubrir una nueva historia.</p></div>
               <div className="hero-mascot"><div className="mascot-glow" /><span>🦉</span><i>✦</i></div>
