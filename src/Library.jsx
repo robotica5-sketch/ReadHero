@@ -124,6 +124,8 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   const [notice, setNotice] = useState("");
   const [answers, setAnswers] = useState({});
   const [showResults, setShowResults] = useState(false);
+  const [quizRecord, setQuizRecord] = useState(null);
+  const [showAnswerReview, setShowAnswerReview] = useState(false);
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizSaving, setQuizSaving] = useState(false);
   const saveQueue = useRef(Promise.resolve());
@@ -146,6 +148,8 @@ export default function Library({ profile, onProfileChange, onEarn }) {
     setQuizLoading(true);
     setAnswers({});
     setShowResults(false);
+    setQuizRecord(null);
+    setShowAnswerReview(false);
     supabase.from("student_quiz_progress")
       .select("answers,current_question,is_checked,score,completed")
       .eq("user_id", profile.id)
@@ -165,6 +169,7 @@ export default function Library({ profile, onProfileChange, onEarn }) {
             }
           });
           setAnswers(restored);
+          setQuizRecord(data);
           setShowResults(Boolean(data.is_checked));
           setNotice(data.completed ? "Este cuestionario ya está completado." : "Tu avance del cuestionario fue recuperado.");
         }
@@ -203,7 +208,8 @@ export default function Library({ profile, onProfileChange, onEarn }) {
         console.error("No se pudo guardar el cuestionario:", error.message);
         setNotice("No se pudo guardar tu respuesta. Comprueba tu conexión e inténtalo nuevamente.");
       } else {
-        setNotice("Respuesta guardada automáticamente.");
+        setQuizRecord(payload);
+        setNotice(options.completed ? "Cuestionario completado. Tu resultado quedó guardado." : "Respuesta guardada automáticamente.");
       }
       setQuizSaving(false);
     });
@@ -255,8 +261,51 @@ export default function Library({ profile, onProfileChange, onEarn }) {
       <div className="rh-reader-head"><span>{selectedStory.emoji}</span><div><small>{selectedStory.genre} · {levelLabel(selectedStory.level, selectedStory.grade)}</small><h1>{selectedStory.title}</h1><p>{selectedStory.synopsis}</p></div></div>
       <div className="rh-chapter-nav">{selectedStory.chapters.map((c,i)=><button key={c.id} className={i===chapterIndex?"active":""} onClick={()=>{setChapterIndex(i);saveChapter(selectedStory,i,false);}}>Capítulo {i+1}</button>)}</div>
       <article className="rh-reading-paper"><div className="rh-chapter-kicker">CAPÍTULO {chapter.number}</div><h2>{chapter.title}</h2>{chapter.content.split("\n\n").map((p,i)=><p key={i}>{p}</p>)}</article>
-      <div className="rh-question-card"><span className="rh-pill">COMPRENSIÓN LECTORA</span><h3>Comprueba lo que comprendiste</h3>{quizLoading&&<p className="rh-notice">Recuperando tu avance…</p>}{chapter.questions.map((q,i)=><div className="rh-question" key={i}><b>{i+1}. {q.question}</b><small>{q.type==="literal"?"Comprensión literal":q.type==="inferencial"?"Comprensión inferencial":"Comprensión crítica"}</small><div className="rh-options">{q.options.map((o,j)=><label key={j} className={showResults && j===q.answer?"correct":""}><input type="radio" name={`q-${chapter.id}-${i}`} checked={answers[i]===j} disabled={showResults || quizLoading} onChange={()=>{const next={...answers,[i]:j};setAnswers(next);persistQuizProgress(selectedStory,chapter,next,{currentQuestion:i+1});}}/>{o}</label>)}</div>{showResults&&<p className="rh-explanation">{answers[i]===q.answer?"Respuesta correcta.":"Respuesta por revisar."} {q.explanation}</p>}</div>)}{!showResults?<button className="rh-primary" disabled={quizLoading || quizSaving || Object.keys(answers).length!==chapter.questions.length} onClick={async()=>{const score=chapter.questions.filter((q,i)=>answers[i]===q.answer).length;await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,currentQuestion:chapter.questions.length});setShowResults(true);setNotice(`Respuestas comprobadas: ${score} de ${chapter.questions.length}.`);}}>Comprobar respuestas</button>:<p className="rh-score">Resultado: {chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>}{quizSaving&&<small className="rh-notice">Guardando tu respuesta…</small>}</div>
-      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy || quizLoading || quizSaving} onClick={finishChapter}>{busy?"Guardando…":done?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults} onClick={async()=>{await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:true,currentQuestion:chapter.questions.length});await saveChapter(selectedStory,chapterIndex,true);setChapterIndex(i=>i+1);}}>Siguiente capítulo →</button>}</div>
+      <div className="rh-question-card">
+        <span className="rh-pill">COMPRENSIÓN LECTORA</span>
+        {quizLoading ? <p className="rh-notice">Recuperando tu avance…</p> : (done || quizRecord?.completed) ? <>
+          <h3>¡Capítulo completado!</h3>
+          {quizRecord?.is_checked && Array.isArray(quizRecord.answers) && quizRecord.answers.length > 0 ? <>
+            <p className="rh-score">Resultado guardado: {quizRecord.score ?? chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>
+            <p className="rh-notice">Tus respuestas y tu resultado se conservaron. Esta actividad ya no está pendiente.</p>
+            <button className="rh-secondary" type="button" onClick={()=>setShowAnswerReview(value=>!value)}>{showAnswerReview ? "Ocultar repaso" : "Repasar respuestas"}</button>
+            {showAnswerReview && chapter.questions.map((q,i)=>{
+              const selected = answers[i];
+              return <div className="rh-question" key={i}>
+                <b>{i+1}. {q.question}</b>
+                <small>{q.type==="literal"?"Comprensión literal":q.type==="inferencial"?"Comprensión inferencial":"Comprensión crítica"}</small>
+                <p className="rh-explanation">Tu respuesta: {Number.isInteger(selected) ? q.options[selected] : "Sin respuesta registrada"}</p>
+                <p className="rh-explanation">Respuesta correcta: {q.options[q.answer]}. {q.explanation}</p>
+              </div>;
+            })}
+          </> : <>
+            <p className="rh-score">Este capítulo figura como completado.</p>
+            <p className="rh-notice">Este avance se registró antes de habilitar el guardado de respuestas individuales. Por eso no podemos recuperar qué alternativas seleccionaste.</p>
+            <button className="rh-secondary" type="button" onClick={()=>setShowAnswerReview(value=>!value)}>{showAnswerReview ? "Ocultar respuestas" : "Consultar respuestas correctas"}</button>
+            {showAnswerReview && chapter.questions.map((q,i)=><div className="rh-question" key={i}><b>{i+1}. {q.question}</b><p className="rh-explanation">Respuesta correcta: {q.options[q.answer]}. {q.explanation}</p></div>)}
+          </>}
+        </> : <>
+          <h3>Comprueba lo que comprendiste</h3>
+          <p className="rh-question-hint">Tus selecciones se guardan automáticamente. Si sales y vuelves, podrás continuar.</p>
+          {chapter.questions.map((q,i)=><div className="rh-question" key={i}>
+            <b>{i+1}. {q.question}</b>
+            <small>{q.type==="literal"?"Comprensión literal":q.type==="inferencial"?"Comprensión inferencial":"Comprensión crítica"}</small>
+            <div className="rh-options">{q.options.map((o,j)=><label key={j} className={showResults && j===q.answer?"correct":""}>
+              <input type="radio" name={`q-${chapter.id}-${i}`} checked={answers[i]===j} disabled={showResults || quizLoading} onChange={()=>{const next={...answers,[i]:j};setAnswers(next);persistQuizProgress(selectedStory,chapter,next,{currentQuestion:i+1});}}/>{o}
+            </label>)}</div>
+            {showResults&&<p className="rh-explanation">{answers[i]===q.answer?"Respuesta correcta.":"Respuesta incorrecta."} {q.explanation}</p>}
+          </div>)}
+          {!showResults ? <button className="rh-primary" disabled={quizLoading || quizSaving || Object.keys(answers).length!==chapter.questions.length} onClick={async()=>{
+            const score=chapter.questions.filter((q,i)=>answers[i]===q.answer).length;
+            await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,currentQuestion:chapter.questions.length});
+            setShowResults(true);
+            setQuizRecord(record=>({...record,answers:Object.entries(answers).map(([question_index,selected_option])=>({question_index:Number(question_index),selected_option})),is_checked:true,score,completed:false}));
+            setNotice(`Respuestas comprobadas: ${score} de ${chapter.questions.length}.`);
+          }}>Comprobar respuestas</button> : <p className="rh-score">Resultado: {chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>}
+          {quizSaving&&<small className="rh-notice">Guardando tu respuesta…</small>}
+        </>}
+      </div>
+      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy || quizLoading || quizSaving || done || Boolean(quizRecord?.completed)} onClick={finishChapter}>{busy?"Guardando…":(done || quizRecord?.completed)?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults} onClick={async()=>{await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:true,currentQuestion:chapter.questions.length});await saveChapter(selectedStory,chapterIndex,true);setChapterIndex(i=>i+1);}}>Siguiente capítulo →</button>}</div>
       {notice&&<p className="rh-notice">{notice}</p>}
     </section>;
   }

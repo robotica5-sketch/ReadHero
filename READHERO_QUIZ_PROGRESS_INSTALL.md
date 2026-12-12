@@ -17,6 +17,11 @@ Esta migración crea `student_quiz_progress` y sus políticas RLS. No borra cuen
 
 ## 3. Qué cambia
 
+- Un cuestionario pendiente conserva las respuestas seleccionadas y permite continuar.
+- Un cuestionario comprobado muestra las selecciones, la corrección y la retroalimentación al volver a abrirlo.
+- Un capítulo completado ya no presenta el cuestionario como si estuviera en blanco ni permite volver a generar recompensas. Muestra el resultado guardado y ofrece un repaso opcional.
+- Si un capítulo fue completado antes de esta función y no existen respuestas individuales guardadas, ReadHero informa esa limitación y permite consultar únicamente las respuestas correctas; no inventa las selecciones anteriores.
+
 - Cada selección de respuesta se guarda automáticamente.
 - Al volver a abrir la historia y el capítulo, ReadHero recupera las alternativas seleccionadas.
 - Si el cuestionario ya fue comprobado, recupera también el resultado y la retroalimentación.
