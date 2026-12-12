@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "./lib/supabase.js";
 import "./Library.css";
 
@@ -124,6 +124,9 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   const [notice, setNotice] = useState("");
   const [answers, setAnswers] = useState({});
   const [showResults, setShowResults] = useState(false);
+  const [quizLoading, setQuizLoading] = useState(false);
+  const [quizSaving, setQuizSaving] = useState(false);
+  const saveQueue = useRef(Promise.resolve());
   const isFree = profile.reader_mode === "free";
   const stories = useMemo(() => libraryStories.filter(s => isFree || (s.level === profile.education_level && s.grade === profile.school_grade)), [profile, isFree]);
   const visibleStories = stories.filter(s => (filter === "all" || s.genre.toLowerCase().includes(filter)) && `${s.title} ${s.genre} ${s.synopsis}`.toLowerCase().includes(search.toLowerCase()));
@@ -134,6 +137,78 @@ export default function Library({ profile, onProfileChange, onEarn }) {
       .then(({ data, error }) => { if (active && !error) setProgressRows(data || []); });
     return () => { active = false; };
   }, [profile.id]);
+
+  // Recupera las respuestas guardadas para el capítulo activo.
+  useEffect(() => {
+    if (!selectedStory) return;
+    let active = true;
+    const chapter = selectedStory.chapters[chapterIndex];
+    setQuizLoading(true);
+    setAnswers({});
+    setShowResults(false);
+    supabase.from("student_quiz_progress")
+      .select("answers,current_question,is_checked,score,completed")
+      .eq("user_id", profile.id)
+      .eq("story_slug", selectedStory.slug)
+      .eq("chapter_number", chapter.number)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.error("No se pudo recuperar el cuestionario:", error.message);
+          setNotice("No se pudo recuperar el cuestionario. Verifica la migración de progreso lector.");
+        } else if (data) {
+          const restored = {};
+          (data.answers || []).forEach(item => {
+            if (Number.isInteger(item.question_index) && Number.isInteger(item.selected_option)) {
+              restored[item.question_index] = item.selected_option;
+            }
+          });
+          setAnswers(restored);
+          setShowResults(Boolean(data.is_checked));
+          setNotice(data.completed ? "Este cuestionario ya está completado." : "Tu avance del cuestionario fue recuperado.");
+        }
+        setQuizLoading(false);
+      });
+    return () => { active = false; };
+  }, [profile.id, selectedStory?.slug, chapterIndex]);
+
+  function persistQuizProgress(story, chapter, nextAnswers, options = {}) {
+    const answerRows = Object.entries(nextAnswers).map(([questionIndex, selectedOption]) => ({
+      question_index: Number(questionIndex),
+      question_id: `${chapter.id}-q${Number(questionIndex) + 1}`,
+      selected_option: selectedOption
+    }));
+    const score = chapter.questions.reduce((total, question, index) =>
+      total + (nextAnswers[index] === question.answer ? 1 : 0), 0);
+    const payload = {
+      user_id: profile.id,
+      story_slug: story.slug,
+      chapter_number: chapter.number,
+      answers: answerRows,
+      current_question: options.currentQuestion ?? Math.min(chapter.questions.length, Math.max(1, Object.keys(nextAnswers).length + 1)),
+      is_checked: options.isChecked ?? showResults,
+      score: options.isChecked || showResults ? score : null,
+      completed: options.completed ?? false,
+      checked_at: options.isChecked || showResults ? new Date().toISOString() : null,
+      updated_at: new Date().toISOString()
+    };
+    setQuizSaving(true);
+    // Serializa los upserts para evitar que una respuesta anterior sobrescriba una más reciente.
+    saveQueue.current = saveQueue.current.catch(() => {}).then(async () => {
+      const { error } = await supabase.from("student_quiz_progress").upsert(payload, {
+        onConflict: "user_id,story_slug,chapter_number"
+      });
+      if (error) {
+        console.error("No se pudo guardar el cuestionario:", error.message);
+        setNotice("No se pudo guardar tu respuesta. Comprueba tu conexión e inténtalo nuevamente.");
+      } else {
+        setNotice("Respuesta guardada automáticamente.");
+      }
+      setQuizSaving(false);
+    });
+    return saveQueue.current;
+  }
 
   async function saveChapter(story, index, completed = false) {
     const old = progressRows.find(p => p.story_slug === story.slug);
@@ -156,6 +231,9 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   async function finishChapter() {
     if (!showResults) { setNotice("Responde y comprueba las preguntas antes de completar el capítulo."); return; }
     setBusy(true);
+    await persistQuizProgress(selectedStory, selectedStory.chapters[chapterIndex], answers, {
+      isChecked: true, completed: true, currentQuestion: selectedStory.chapters[chapterIndex].questions.length
+    });
     await saveChapter(selectedStory, chapterIndex, true);
     setBusy(false);
   }
@@ -177,8 +255,8 @@ export default function Library({ profile, onProfileChange, onEarn }) {
       <div className="rh-reader-head"><span>{selectedStory.emoji}</span><div><small>{selectedStory.genre} · {levelLabel(selectedStory.level, selectedStory.grade)}</small><h1>{selectedStory.title}</h1><p>{selectedStory.synopsis}</p></div></div>
       <div className="rh-chapter-nav">{selectedStory.chapters.map((c,i)=><button key={c.id} className={i===chapterIndex?"active":""} onClick={()=>{setChapterIndex(i);saveChapter(selectedStory,i,false);}}>Capítulo {i+1}</button>)}</div>
       <article className="rh-reading-paper"><div className="rh-chapter-kicker">CAPÍTULO {chapter.number}</div><h2>{chapter.title}</h2>{chapter.content.split("\n\n").map((p,i)=><p key={i}>{p}</p>)}</article>
-      <div className="rh-question-card"><span className="rh-pill">COMPRENSIÓN LECTORA</span><h3>Comprueba lo que comprendiste</h3>{chapter.questions.map((q,i)=><div className="rh-question" key={i}><b>{i+1}. {q.question}</b><small>{q.type==="literal"?"Comprensión literal":q.type==="inferencial"?"Comprensión inferencial":"Comprensión crítica"}</small><div className="rh-options">{q.options.map((o,j)=><label key={j} className={showResults && j===q.answer?"correct":""}><input type="radio" name={`q-${chapter.id}-${i}`} checked={answers[i]===j} disabled={showResults} onChange={()=>setAnswers(a=>({...a,[i]:j}))}/>{o}</label>)}</div>{showResults&&<p className="rh-explanation">{answers[i]===q.answer?"Respuesta correcta.":"Respuesta por revisar."} {q.explanation}</p>}</div>)}{!showResults?<button className="rh-primary" disabled={Object.keys(answers).length!==chapter.questions.length} onClick={()=>setShowResults(true)}>Comprobar respuestas</button>:<p className="rh-score">Resultado: {chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>}</div>
-      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy} onClick={finishChapter}>{busy?"Guardando…":done?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults} onClick={async()=>{await saveChapter(selectedStory,chapterIndex,true);setAnswers({});setShowResults(false);setChapterIndex(i=>i+1);}}>Siguiente capítulo →</button>}</div>
+      <div className="rh-question-card"><span className="rh-pill">COMPRENSIÓN LECTORA</span><h3>Comprueba lo que comprendiste</h3>{quizLoading&&<p className="rh-notice">Recuperando tu avance…</p>}{chapter.questions.map((q,i)=><div className="rh-question" key={i}><b>{i+1}. {q.question}</b><small>{q.type==="literal"?"Comprensión literal":q.type==="inferencial"?"Comprensión inferencial":"Comprensión crítica"}</small><div className="rh-options">{q.options.map((o,j)=><label key={j} className={showResults && j===q.answer?"correct":""}><input type="radio" name={`q-${chapter.id}-${i}`} checked={answers[i]===j} disabled={showResults || quizLoading} onChange={()=>{const next={...answers,[i]:j};setAnswers(next);persistQuizProgress(selectedStory,chapter,next,{currentQuestion:i+1});}}/>{o}</label>)}</div>{showResults&&<p className="rh-explanation">{answers[i]===q.answer?"Respuesta correcta.":"Respuesta por revisar."} {q.explanation}</p>}</div>)}{!showResults?<button className="rh-primary" disabled={quizLoading || quizSaving || Object.keys(answers).length!==chapter.questions.length} onClick={async()=>{const score=chapter.questions.filter((q,i)=>answers[i]===q.answer).length;await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,currentQuestion:chapter.questions.length});setShowResults(true);setNotice(`Respuestas comprobadas: ${score} de ${chapter.questions.length}.`);}}>Comprobar respuestas</button>:<p className="rh-score">Resultado: {chapter.questions.filter((q,i)=>answers[i]===q.answer).length} de {chapter.questions.length} respuestas correctas.</p>}{quizSaving&&<small className="rh-notice">Guardando tu respuesta…</small>}</div>
+      <div className="rh-reader-actions"><button className="rh-secondary" onClick={()=>saveChapter(selectedStory,chapterIndex,false)}>Guardar avance</button><button className="rh-primary" disabled={busy || quizLoading || quizSaving} onClick={finishChapter}>{busy?"Guardando…":done?"Capítulo completado":"Marcar capítulo como completado"}</button>{chapterIndex<selectedStory.chapters.length-1&&<button className="rh-primary" disabled={!showResults} onClick={async()=>{await persistQuizProgress(selectedStory,chapter,answers,{isChecked:true,completed:true,currentQuestion:chapter.questions.length});await saveChapter(selectedStory,chapterIndex,true);setChapterIndex(i=>i+1);}}>Siguiente capítulo →</button>}</div>
       {notice&&<p className="rh-notice">{notice}</p>}
     </section>;
   }
