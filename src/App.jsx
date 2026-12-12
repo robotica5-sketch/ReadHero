@@ -62,7 +62,6 @@ const defaultProgress = { xp: 0, gems: 0, hearts: 5, streak: 0, completed: [], u
 
 function StudentApp({ profile, onSignOut, onProfileChange }) {
   const [progress, setProgress] = useState(defaultProgress);
-  const [correctAnswersTotal, setCorrectAnswersTotal] = useState(0);
   const [activeTab, setActiveTab] = useState("aventura");
   const [activeWorld, setActiveWorld] = useState(1);
   const [challenge, setChallenge] = useState(null);
@@ -73,6 +72,7 @@ function StudentApp({ profile, onSignOut, onProfileChange }) {
   const [showProfile, setShowProfile] = useState(false);
   const [studentName, setStudentName] = useState(profile.full_name || profile.username || "Explorador");
   const [nameDraft, setNameDraft] = useState(studentName);
+  const [missionStats, setMissionStats] = useState({ loading: true, correctAnswers: 0, storiesStarted: 0 });
 
   useEffect(() => {
     let alive = true;
@@ -86,24 +86,23 @@ function StudentApp({ profile, onSignOut, onProfileChange }) {
   }, [profile.id]);
 
   useEffect(() => {
-    if (activeTab !== "misiones") return;
-    let active = true;
-    async function loadQuizAchievements() {
-      const { data, error } = await supabase.from("student_quiz_progress")
-        .select("score")
-        .eq("user_id", profile.id)
-        .eq("is_checked", true)
-        .not("score", "is", null);
-      if (error) {
-        console.error("No se pudieron cargar los avances de comprensión:", error.message);
-        return;
-      }
-      const total = (data || []).reduce((sum, row) => sum + (Number(row.score) || 0), 0);
-      if (active) setCorrectAnswersTotal(total);
+    let alive = true;
+    async function loadMissionStats() {
+      setMissionStats(current => ({ ...current, loading: true }));
+      const [quizResult, storyResult] = await Promise.all([
+        supabase.from("student_quiz_progress").select("score,is_checked").eq("user_id", profile.id).eq("is_checked", true),
+        supabase.from("student_story_progress").select("story_slug,completed_chapters").eq("user_id", profile.id)
+      ]);
+      if (!alive) return;
+      if (quizResult.error) console.error("No se pudieron cargar las respuestas para las misiones:", quizResult.error.message);
+      if (storyResult.error) console.error("No se pudieron cargar las lecturas para las misiones:", storyResult.error.message);
+      const correctAnswers = (quizResult.data || []).reduce((total, row) => total + (Number(row.score) || 0), 0);
+      const storiesStarted = new Set((storyResult.data || []).filter(row => (row.completed_chapters || []).length > 0).map(row => row.story_slug)).size;
+      setMissionStats({ loading: false, correctAnswers, storiesStarted });
     }
-    loadQuizAchievements();
-    return () => { active = false; };
-  }, [activeTab, profile.id]);
+    loadMissionStats();
+    return () => { alive = false; };
+  }, [profile.id, progress.xp, activeTab]);
 
   const currentQuestion = challenge?.questions[questionIndex];
   const completedCount = progress.completed.length;
@@ -252,14 +251,14 @@ function StudentApp({ profile, onSignOut, onProfileChange }) {
                 <div className="world-footer"><span>✨ Cada desafío te da experiencia y gemas.</span><span>{completedCount} desafíos completados</span></div>
               </section>
             ))}
-            <section className="daily-card"><div className="daily-icon">🎯</div><div className="daily-copy"><span className="eyebrow">MISIÓN DEL DÍA</span><h3>Lee una historia y responde 3 preguntas</h3><p>Completa una actividad para ganar una recompensa extra.</p><div className="mission-progress"><span style={{ width: `${Math.min(100, completedCount * 25)}%` }} /></div></div><strong className="daily-reward">+30 XP</strong></section>
+            <section className="daily-card"><div className="daily-icon">🎯</div><div className="daily-copy"><span className="eyebrow">OBJETIVO DE LECTURA</span><h3>Lee una historia y responde sus preguntas</h3><p>Completa una actividad para avanzar en tu recorrido lector.</p><div className="mission-progress"><span style={{ width: `${Math.min(100, missionStats.storiesStarted * 25)}%` }} /></div></div><strong className="daily-reward">{missionStats.loading ? "…" : `${missionStats.storiesStarted} leídas`}</strong></section>
           </>}
 
-          {activeTab === "misiones" && <section className="simple-page"><span className="eyebrow">TUS OBJETIVOS</span><h1>Misiones de lectura 🎯</h1><p>Pequeños retos para avanzar todos los días.</p><div className="mission-list"><article><span>📖</span><div><strong>Explorador de historias</strong><p>Completa una lectura.</p></div><b>{completedCount > 0 ? "Completada ✓" : "0/1"}</b></article><article><span>🧠</span><div><strong>Mente curiosa</strong><p>Responde correctamente dos preguntas.</p></div><b>{correctAnswersTotal >= 2 ? "Completada ✓" : `${Math.min(correctAnswersTotal, 2)}/2`}</b></article><article><span>🔥</span><div><strong>Constancia lectora</strong><p>Mantén tu racha de lectura.</p></div><b>{progress.streak} días</b></article></div></section>}
+          {activeTab === "misiones" && <section className="simple-page"><span className="eyebrow">TUS OBJETIVOS</span><h1>Misiones de lectura 🎯</h1><p>Pequeños retos para avanzar todos los días.</p><div className="mission-list"><article><span>📖</span><div><strong>Explorador de historias</strong><p>Inicia y completa al menos un capítulo de una historia.</p></div><b>{missionStats.loading ? "Cargando…" : missionStats.storiesStarted >= 1 ? "Completada ✓" : "0/1"}</b></article><article><span>🧠</span><div><strong>Mente curiosa</strong><p>Acumula dos respuestas correctas en tus cuestionarios.</p></div><b>{missionStats.loading ? "Cargando…" : missionStats.correctAnswers >= 2 ? "Completada ✓" : `${missionStats.correctAnswers}/2`}</b></article><article><span>🔥</span><div><strong>Constancia lectora</strong><p>Racha registrada en tu perfil.</p></div><b>{progress.streak} días</b></article></div></section>}
 
           {activeTab === "clasificacion" && <section className="simple-page"><span className="eyebrow">COMPITE CON RESPETO</span><h1>Clasificación 🏆</h1><p>Tu avance personal también es una victoria.</p><div className="leaderboard"><div><b>1</b><span>🥇</span><strong>Valentina</strong><small>820 XP</small></div><div className="you"><b>2</b><span>🧑🏻‍🚀</span><strong>{studentName} (tú)</strong><small>{progress.xp} XP</small></div><div><b>3</b><span>🥉</span><strong>Mateo</strong><small>610 XP</small></div><p className="demo-note">Clasificación de ejemplo. El ranking real se habilitará al conectar Supabase y las aulas.</p></div></section>}
 
-          {activeTab === "coleccion" && <section className="simple-page"><span className="eyebrow">TUS LOGROS</span><h1>Mi colección 🎒</h1><p>Insignias que ganas al superar desafíos.</p><div className="badge-grid"><div className={completedCount >= 1 ? "earned" : ""}>📚<strong>Primer capítulo</strong><small>Completa una lectura</small></div><div className={progress.xp >= 100 ? "earned" : ""}>⚡<strong>Chispa lectora</strong><small>Consigue 100 XP</small></div><div className={progress.streak >= 3 ? "earned" : ""}>🔥<strong>Constante</strong><small>Lee 3 días seguidos</small></div><div>🧠<strong>Mente brillante</strong><small>Supera 10 desafíos</small></div></div></section>}
+          {activeTab === "coleccion" && <section className="simple-page"><span className="eyebrow">TUS LOGROS</span><h1>Mi colección 🎒</h1><p>Insignias que ganas al superar desafíos.</p><div className="badge-grid"><div className={completedCount >= 1 ? "earned" : ""}>📚<strong>Primer capítulo</strong><small>Completa una lectura</small></div><div className={progress.xp >= 100 ? "earned" : ""}>⚡<strong>Chispa lectora</strong><small>Consigue 100 XP</small></div><div className={progress.streak >= 3 ? "earned" : ""}>🔥<strong>Constante</strong><small>Lee 3 días seguidos</small></div><div className={completedCount >= 10 ? "earned" : ""}>🧠<strong>Mente brillante</strong><small>Supera 10 desafíos</small></div></div></section>}
         </main>
       </div>
 
