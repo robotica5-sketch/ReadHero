@@ -118,6 +118,8 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   const [selectedStory, setSelectedStory] = useState(null);
   const [chapterIndex, setChapterIndex] = useState(0);
   const [progressRows, setProgressRows] = useState([]);
+  const [progressLoading, setProgressLoading] = useState(true);
+  const [progressLoadError, setProgressLoadError] = useState(false);
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
@@ -128,6 +130,10 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   const [showAnswerReview, setShowAnswerReview] = useState(false);
   const [quizLoading, setQuizLoading] = useState(false);
   const [quizSaving, setQuizSaving] = useState(false);
+  const [readingSeconds, setReadingSeconds] = useState(0);
+  const [timerPaused, setTimerPaused] = useState(false);
+  const readingSecondsRef = useRef(0);
+  const timerStorageKey = selectedStory ? `readhero_reading_time:${profile.id}:${selectedStory.slug}` : null;
   const saveQueue = useRef(Promise.resolve());
   const pendingQuizSaves = useRef(0);
   const isFree = profile.reader_mode === "free";
@@ -136,10 +142,55 @@ export default function Library({ profile, onProfileChange, onEarn }) {
 
   useEffect(() => {
     let active = true;
+    setProgressLoading(true);
     supabase.from("student_story_progress").select("story_slug,last_chapter,completed_chapters,updated_at").eq("user_id", profile.id)
-      .then(({ data, error }) => { if (active && !error) setProgressRows(data || []); });
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (!error) { setProgressRows(data || []); setProgressLoadError(false); }
+        else { console.error("No se pudo cargar el progreso de lectura:", error.message); setProgressLoadError(true); }
+        setProgressLoading(false);
+      });
     return () => { active = false; };
   }, [profile.id]);
+
+  // Recupera el tiempo acumulado de esta historia y lo conserva localmente por estudiante.
+  useEffect(() => {
+    if (!selectedStory || !timerStorageKey) return;
+    const stored = Number(localStorage.getItem(timerStorageKey) || 0);
+    const safeSeconds = Number.isFinite(stored) && stored > 0 ? stored : 0;
+    setReadingSeconds(safeSeconds);
+    readingSecondsRef.current = safeSeconds;
+    setTimerPaused(false);
+  }, [profile.id, selectedStory?.slug]);
+
+  // Cuenta únicamente mientras la historia está abierta y la pestaña es visible.
+  useEffect(() => {
+    if (!selectedStory || timerPaused || document.visibilityState !== "visible") return;
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      setReadingSeconds(current => {
+        const next = current + 1;
+        readingSecondsRef.current = next;
+        if (next % 5 === 0 && timerStorageKey) localStorage.setItem(timerStorageKey, String(next));
+        return next;
+      });
+    }, 1000);
+    return () => window.clearInterval(interval);
+  }, [selectedStory?.slug, timerPaused, timerStorageKey]);
+
+  useEffect(() => {
+    if (!timerStorageKey) return;
+    return () => localStorage.setItem(timerStorageKey, String(readingSecondsRef.current));
+  }, [timerStorageKey]);
+
+  function formatReadingTime(totalSeconds) {
+    const hours = Math.floor(totalSeconds / 3600);
+    const minutes = Math.floor((totalSeconds % 3600) / 60);
+    const seconds = totalSeconds % 60;
+    return hours > 0
+      ? `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`
+      : `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
 
   // Recupera las respuestas guardadas para el capítulo activo.
   useEffect(() => {
@@ -245,6 +296,7 @@ export default function Library({ profile, onProfileChange, onEarn }) {
   }
 
   function openStory(story) {
+    if (selectedStory && timerStorageKey) localStorage.setItem(timerStorageKey, String(readingSecondsRef.current));
     setSelectedStory(story);
     const saved = progressRows.find(p => p.story_slug === story.slug);
     setChapterIndex(Math.max(0, Math.min(story.chapters.length - 1, (saved?.last_chapter || 1) - 1)));
@@ -285,6 +337,10 @@ export default function Library({ profile, onProfileChange, onEarn }) {
       <button className="rh-back" onClick={() => setSelectedStory(null)}>← Volver a la biblioteca</button>
       <div className="rh-reader-head"><span>{selectedStory.emoji}</span><div><small>{selectedStory.genre} · {levelLabel(selectedStory.level, selectedStory.grade)}</small><h1>{selectedStory.title}</h1><p>{selectedStory.synopsis}</p></div></div>
       <div className="rh-chapter-nav">{selectedStory.chapters.map((c,i)=><button key={c.id} className={i===chapterIndex?"active":""} onClick={()=>{setChapterIndex(i);saveChapter(selectedStory,i,false);}}>Capítulo {i+1}</button>)}</div>
+      <div className="rh-reading-timer" role="group" aria-label="Cronómetro de lectura">
+        <div className="rh-reading-timer-info"><span aria-hidden="true">⏱</span><div><small>TIEMPO DE LECTURA</small><strong>{formatReadingTime(readingSeconds)}</strong></div></div>
+        <button type="button" className="rh-secondary" onClick={()=>setTimerPaused(value=>!value)}>{timerPaused ? "Continuar" : "Pausar"}</button>
+      </div>
       <article className="rh-reading-paper"><div className="rh-chapter-kicker">CAPÍTULO {chapter.number}</div><h2>{chapter.title}</h2>{chapter.content.split("\n\n").map((p,i)=><p key={i}>{p}</p>)}</article>
       <div className="rh-question-card">
         <span className="rh-pill">COMPRENSIÓN LECTORA</span>
@@ -340,7 +396,7 @@ export default function Library({ profile, onProfileChange, onEarn }) {
     <div className="rh-library-hero"><div><span>READHERO · BIBLIOTECA</span><h1>Tu próxima historia te espera.</h1><p>Explora, elige y continúa leyendo a tu propio ritmo.</p></div><div className="rh-hero-icon">📚</div></div>
     <div className="rh-library-toolbar"><div><h2>Historias para ti</h2><p>{isFree ? "Modalidad Lector libre · biblioteca abierta" : levelLabel(profile.education_level,profile.school_grade)}</p></div><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Buscar una historia o género…" /></div>
     <div className="rh-filters">{["all","aventura","misterio","fantasía","ciencia","drama","humor"].map(f=><button key={f} className={filter===f?"active":""} onClick={()=>setFilter(f)}>{f==="all"?"Todos":f[0].toUpperCase()+f.slice(1)}</button>)}</div>
-    <div className="rh-story-grid">{visibleStories.map(story=>{const p=progressRows.find(x=>x.story_slug===story.slug);const done=p?.completed_chapters?.length||0;return <article className="rh-story-card" key={story.id}><div className={`rh-cover rh-cover-${story.grade%5}` }><span>{story.emoji}</span><small>{story.difficulty}</small></div><div className="rh-story-info"><span className="rh-genre">{story.genre}</span><h3>{story.title}</h3><p>{story.synopsis}</p><div className="rh-story-meta"><span>📖 {story.chapters.length} capítulos</span><span>{done}/{story.chapters.length} completados</span></div><div className="rh-progress"><i style={{width:`${done/story.chapters.length*100}%`}}/></div><button onClick={()=>openStory(story)}>{done?"Continuar leyendo":"Comenzar lectura"} →</button></div></article>})}</div>
+    <div className="rh-story-grid">{visibleStories.map(story=>{const p=progressRows.find(x=>x.story_slug===story.slug);const done=p?.completed_chapters?.length||0;return <article className="rh-story-card" key={story.id}><div className={`rh-cover rh-cover-${story.grade%5}` }><span>{story.emoji}</span><small>{story.difficulty}</small></div><div className="rh-story-info"><span className="rh-genre">{story.genre}</span><h3>{story.title}</h3><p>{story.synopsis}</p><div className="rh-story-meta"><span>📖 {story.chapters.length} capítulos</span><span>{progressLoading ? "Cargando avance…" : progressLoadError ? "Avance no disponible" : `${done}/${story.chapters.length} completados`}</span></div><div className="rh-progress"><i style={{width:`${progressLoading || progressLoadError ? 0 : done/story.chapters.length*100}%`}}/></div><button onClick={()=>openStory(story)}>{done?"Continuar leyendo":"Comenzar lectura"} →</button></div></article>})}</div>
     {visibleStories.length===0&&<div className="rh-empty">No encontramos historias con esos filtros.</div>}
     <section className="rh-mode-panel"><div><span>CONFIGURACIÓN DEL LECTOR</span><h3>Tu modalidad de lectura</h3><p>Puedes cambiar de grado o pasar a Lector libre. Tus XP, insignias y lecturas guardadas se mantienen.</p></div><div className="rh-mode-controls"><select value={isFree?"free":profile.education_level||"primary"} onChange={e=>changeReaderMode(e.target.value,e.target.value==="free"?profile.education_level:e.target.value,e.target.value==="secondary"&&profile.school_grade>5?1:profile.school_grade||1)}><option value="primary">Primaria</option><option value="secondary">Secundaria</option><option value="free">Lector libre</option></select>{!isFree&&<select value={profile.school_grade||1} onChange={e=>changeReaderMode(profile.reader_mode||"student",profile.education_level,Number(e.target.value))}>{Array.from({length:profile.education_level==="primary"?6:5},(_,i)=><option key={i+1} value={i+1}>{i+1}° {profile.education_level==="primary"?"grado":"año"}</option>)}</select>}</div></section>
     {notice&&<p className="rh-notice">{notice}</p>}
